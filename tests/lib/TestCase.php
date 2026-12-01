@@ -55,6 +55,14 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase {
 	protected static ?IDBConnection $realDatabase = null;
 	/** @psalm-suppress ImpureStaticProperty */
 	private static bool $wasDatabaseAllowed = false;
+	/**
+	 * Data that existed before the first test ran. The cleanup after each test class keeps it,
+	 * so running tests against a real instance does not delete its files or database rows.
+	 *
+	 * @var array{dataEntries: array<string, true>, maxShareId: int, maxStorageId: int, maxFileId: int}|null
+	 * @psalm-suppress ImpureStaticProperty
+	 */
+	private static ?array $preexistingData = null;
 	protected array $services = [];
 	/** Original values keyed by config key; null means the key was unset. */
 	private array $systemConfigValues = [];
@@ -294,6 +302,9 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase {
 
 	#[\Override]
 	protected function setUp(): void {
+		// Also here, as not all subclasses call parent::setUpBeforeClass()
+		self::recordPreexistingData();
+
 		// overwrite the command bus with one we can run ourselves
 		$this->commandBus = new QueueBus();
 		$this->overwriteService('AsyncCommandBus', $this->commandBus);
@@ -475,20 +486,19 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase {
 				return self::$realDatabase;
 			});
 		}
-		$dataDir = Server::get(IConfig::class)->getSystemValueString('datadirectory', \OC::$SERVERROOT . '/data-autotest');
+		self::recordPreexistingData();
 		if (self::$wasDatabaseAllowed && Server::get(IDBConnection::class)) {
 			$db = Server::get(IDBConnection::class);
 			if ($db->inTransaction()) {
 				$db->rollBack();
 				throw new \Exception('There was a transaction still in progress and needed to be rolled back. Please fix this in your test.');
 			}
-			$queryBuilder = $db->getQueryBuilder();
 
-			self::tearDownAfterClassCleanShares($queryBuilder);
-			self::tearDownAfterClassCleanStorages($queryBuilder);
-			self::tearDownAfterClassCleanFileCache($queryBuilder);
+			self::tearDownAfterClassCleanShares($db->getQueryBuilder());
+			self::tearDownAfterClassCleanStorages($db->getQueryBuilder());
+			self::tearDownAfterClassCleanFileCache($db->getQueryBuilder());
 		}
-		self::tearDownAfterClassCleanStrayDataFiles($dataDir);
+		self::tearDownAfterClassCleanStrayDataFiles(self::getDataDir());
 		self::tearDownAfterClassCleanStrayHooks();
 		self::tearDownAfterClassCleanStrayLocks();
 
@@ -522,38 +532,82 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase {
 		parent::tearDownAfterClass();
 	}
 
+	#[\Override]
+	public static function setUpBeforeClass(): void {
+		parent::setUpBeforeClass();
+		self::recordPreexistingData();
+	}
+
+	private static function getDataDir(): string {
+		return Server::get(IConfig::class)->getSystemValueString('datadirectory', \OC::$SERVERROOT . '/data-autotest');
+	}
+
 	/**
-	 * Remove all entries from the share table
+	 * Record the data that exists before the first test runs, once per test run
+	 */
+	private static function recordPreexistingData(): void {
+		if (self::$preexistingData !== null) {
+			return;
+		}
+
+		$db = self::$realDatabase ?? Server::get(IDBConnection::class);
+		self::$preexistingData = [
+			'dataEntries' => array_fill_keys(scandir(self::getDataDir()) ?: [], true),
+			'maxShareId' => self::getMaxId($db, 'share', 'id'),
+			'maxStorageId' => self::getMaxId($db, 'storages', 'numeric_id'),
+			'maxFileId' => self::getMaxId($db, 'filecache', 'fileid'),
+		];
+	}
+
+	private static function getMaxId(IDBConnection $db, string $table, string $column): int {
+		$queryBuilder = $db->getQueryBuilder();
+		$result = $queryBuilder->select($queryBuilder->func()->max($column))
+			->from($table)
+			->runAcrossAllShards()
+			->executeQuery();
+		$max = 0;
+		while (($value = $result->fetchOne()) !== false) {
+			$max = max($max, (int)$value);
+		}
+		$result->closeCursor();
+		return $max;
+	}
+
+	/**
+	 * Remove the entries added by tests from the share table
 	 */
 	protected static function tearDownAfterClassCleanShares(IQueryBuilder $queryBuilder): void {
 		$queryBuilder->delete('share')
+			->where($queryBuilder->expr()->gt('id', $queryBuilder->createNamedParameter(self::$preexistingData['maxShareId'] ?? PHP_INT_MAX, IQueryBuilder::PARAM_INT)))
 			->executeStatement();
 	}
 
 	/**
-	 * Remove all entries from the storages table
+	 * Remove the entries added by tests from the storages table
 	 */
 	protected static function tearDownAfterClassCleanStorages(IQueryBuilder $queryBuilder): void {
 		$queryBuilder->delete('storages')
+			->where($queryBuilder->expr()->gt('numeric_id', $queryBuilder->createNamedParameter(self::$preexistingData['maxStorageId'] ?? PHP_INT_MAX, IQueryBuilder::PARAM_INT)))
 			->executeStatement();
 	}
 
 	/**
-	 * Remove all entries from the filecache table
+	 * Remove the entries added by tests from the filecache table
 	 */
 	protected static function tearDownAfterClassCleanFileCache(IQueryBuilder $queryBuilder): void {
 		$queryBuilder->delete('filecache')
+			->where($queryBuilder->expr()->gt('fileid', $queryBuilder->createNamedParameter(self::$preexistingData['maxFileId'] ?? PHP_INT_MAX, IQueryBuilder::PARAM_INT)))
 			->runAcrossAllShards()
 			->executeStatement();
 	}
 
 	/**
-	 * Remove all unused files from the data dir
+	 * Remove the files and folders added by tests from the data dir
 	 *
 	 * @param string $dataDir
 	 */
 	protected static function tearDownAfterClassCleanStrayDataFiles(string $dataDir): void {
-		$knownEntries = [
+		$knownEntries = (self::$preexistingData['dataEntries'] ?? []) + [
 			'nextcloud.log' => true,
 			'audit.log' => true,
 			'owncloud.db' => true,

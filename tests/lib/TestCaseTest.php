@@ -9,17 +9,21 @@ declare(strict_types=1);
 namespace Test;
 
 use OCP\Constants;
+use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\IConfig;
+use OCP\IDBConnection;
+use OCP\ITempManager;
 use OCP\Server;
 use OCP\Share\IManager;
 use OCP\Share\IShare;
 use Test\Traits\UserTrait;
 
 /**
- * Tests for TestCase::overwriteSystemConfig(). System config is persisted to
- * config.php, so a value leaked by a test outlives the run and the next one.
+ * Tests for TestCase helpers. System config is persisted to config.php, so a
+ * value leaked by a test outlives the run and the next one. The cleanup after
+ * each test class must keep the data that existed before the tests ran.
  */
 #[\PHPUnit\Framework\Attributes\Group('DB')]
 class TestCaseTest extends TestCase {
@@ -121,5 +125,76 @@ class TestCaseTest extends TestCase {
 		$receiverUserFolder = Server::get(IRootFolder::class)->getUserFolder($receiver->getUID());
 		$receiverNode = $receiverUserFolder->get($ownerNode->getName());
 		$this->assertInstanceOf(Folder::class, $receiverNode);
+	}
+
+	public function testCleanStrayDataFilesKeepsPreexistingEntries(): void {
+		$dataDir = Server::get(ITempManager::class)->getTemporaryFolder();
+		mkdir($dataDir . '/existing');
+		touch($dataDir . '/existing/file.txt');
+		mkdir($dataDir . '/added');
+		touch($dataDir . '/added/file.txt');
+
+		$this->withPreexistingData(['dataEntries' => ['existing' => true]], function () use ($dataDir): void {
+			self::tearDownAfterClassCleanStrayDataFiles($dataDir);
+		});
+
+		$this->assertFileExists($dataDir . '/existing/file.txt');
+		$this->assertDirectoryDoesNotExist($dataDir . '/added');
+	}
+
+	public function testCleanStoragesKeepsPreexistingRows(): void {
+		$db = Server::get(IDBConnection::class);
+		$existingId = $this->insertStorage($db, 'testcase::existing');
+		$addedId = $this->insertStorage($db, 'testcase::added');
+
+		try {
+			$this->withPreexistingData(['maxStorageId' => $existingId], function () use ($db): void {
+				self::tearDownAfterClassCleanStorages($db->getQueryBuilder());
+			});
+
+			$this->assertTrue($this->storageExists($db, $existingId));
+			$this->assertFalse($this->storageExists($db, $addedId));
+		} finally {
+			$queryBuilder = $db->getQueryBuilder();
+			$queryBuilder->delete('storages')
+				->where($queryBuilder->expr()->in('numeric_id', $queryBuilder->createNamedParameter([$existingId, $addedId], IQueryBuilder::PARAM_INT_ARRAY)))
+				->executeStatement();
+		}
+	}
+
+	/**
+	 * Run the callback with some of the recorded preexisting data replaced
+	 */
+	private function withPreexistingData(array $data, callable $callback): void {
+		$property = new \ReflectionProperty(TestCase::class, 'preexistingData');
+		$original = $property->getValue();
+		$property->setValue(null, array_merge($original, $data));
+		try {
+			$callback();
+		} finally {
+			$property->setValue(null, $original);
+		}
+	}
+
+	private function insertStorage(IDBConnection $db, string $id): int {
+		$queryBuilder = $db->getQueryBuilder();
+		$queryBuilder->insert('storages')
+			->values([
+				'id' => $queryBuilder->createNamedParameter($id),
+				'available' => $queryBuilder->createNamedParameter(1, IQueryBuilder::PARAM_INT),
+			])
+			->executeStatement();
+		return $queryBuilder->getLastInsertId();
+	}
+
+	private function storageExists(IDBConnection $db, int $numericId): bool {
+		$queryBuilder = $db->getQueryBuilder();
+		$result = $queryBuilder->select('numeric_id')
+			->from('storages')
+			->where($queryBuilder->expr()->eq('numeric_id', $queryBuilder->createNamedParameter($numericId, IQueryBuilder::PARAM_INT)))
+			->executeQuery();
+		$exists = $result->fetchOne() !== false;
+		$result->closeCursor();
+		return $exists;
 	}
 }
