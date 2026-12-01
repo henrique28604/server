@@ -56,6 +56,7 @@ use OCP\Share\Events\BeforeShareDeletedEvent;
 use OCP\Share\Events\ShareCreatedEvent;
 use OCP\Share\Events\ShareDeletedEvent;
 use OCP\Share\Events\ShareDeletedFromSelfEvent;
+use OCP\Share\Events\ShareUpdatedEvent;
 use OCP\Share\Exceptions\AlreadySharedException;
 use OCP\Share\Exceptions\GenericShareException;
 use OCP\Share\Exceptions\ShareNotFound;
@@ -4496,6 +4497,15 @@ class ManagerTest extends \Test\TestCase {
 			->setAttributes($attrs)
 			->setNode($node);
 
+		$updatedShares = [];
+		$this->dispatcher->expects($this->atLeastOnce())
+			->method('dispatchTyped')
+			->willReturnCallback(static function (Event $event) use (&$updatedShares): void {
+				if ($event instanceof ShareUpdatedEvent) {
+					$updatedShares[] = $event;
+				}
+			});
+
 		$this->defaultProvider->expects($this->once())
 			->method('update')
 			->with($share)
@@ -4523,6 +4533,9 @@ class ManagerTest extends \Test\TestCase {
 		]);
 
 		$manager->updateShare($share);
+
+		$this->assertCount(1, $updatedShares);
+		$this->assertSame($share, $updatedShares[0]->getShare());
 	}
 
 	public function testUpdateShareGroup(): void {

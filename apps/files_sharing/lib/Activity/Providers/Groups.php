@@ -25,6 +25,7 @@ class Groups extends Base {
 
 	public const SUBJECT_UNSHARED_GROUP_SELF = 'unshared_group_self';
 	public const SUBJECT_UNSHARED_GROUP_BY = 'unshared_group_by';
+	public const SUBJECT_PERMISSION_CHANGED = 'group_share_permissions_updated';
 
 	public const SUBJECT_EXPIRED_GROUP = 'expired_group';
 
@@ -62,6 +63,8 @@ class Groups extends Base {
 			$subject = $this->l->t('{actor} shared with group {group}');
 		} elseif ($event->getSubject() === self::SUBJECT_UNSHARED_GROUP_BY) {
 			$subject = $this->l->t('{actor} removed share for group {group}');
+		} elseif ($event->getSubject() === self::SUBJECT_PERMISSION_CHANGED) {
+			$subject = $this->l->t('Permissions for group {group} changed to {permissions}');
 		} elseif ($event->getSubject() === self::SUBJECT_EXPIRED_GROUP) {
 			$subject = $this->l->t('Share for group {group} expired');
 		} else {
@@ -97,6 +100,8 @@ class Groups extends Base {
 			$subject = $this->l->t('{actor} shared {file} with group {group}');
 		} elseif ($event->getSubject() === self::SUBJECT_UNSHARED_GROUP_BY) {
 			$subject = $this->l->t('{actor} removed group {group} from {file}');
+		} elseif ($event->getSubject() === self::SUBJECT_PERMISSION_CHANGED) {
+			$subject = $this->l->t('Permissions for group {group} on {file} updated to {permissions}');
 		} elseif ($event->getSubject() === self::SUBJECT_EXPIRED_GROUP) {
 			$subject = $this->l->t('Share for file {file} with group {group} expired');
 		} else {
@@ -118,6 +123,12 @@ class Groups extends Base {
 		$parameters = $event->getSubjectParameters();
 
 		switch ($subject) {
+			case self::SUBJECT_PERMISSION_CHANGED:
+				return [
+					'file' => $this->getFile($parameters[0], $event),
+					'group' => $this->generateGroupParameter($parameters[1]),
+					'permissions' => $this->getPermissionParameter($parameters[2]),
+				];
 			case self::SUBJECT_RESHARED_GROUP_BY:
 			case self::SUBJECT_UNSHARED_GROUP_BY:
 				return [

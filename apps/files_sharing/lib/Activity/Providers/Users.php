@@ -15,6 +15,7 @@ class Users extends Base {
 	public const SUBJECT_RESHARED_USER_BY = 'reshared_user_by';
 	public const SUBJECT_UNSHARED_USER_SELF = 'unshared_user_self';
 	public const SUBJECT_UNSHARED_USER_BY = 'unshared_user_by';
+	public const SUBJECT_PERMISSION_CHANGED = 'share_permissions_updated';
 
 	public const SUBJECT_SHARED_WITH_BY = 'shared_with_by';
 	public const SUBJECT_UNSHARED_BY = 'unshared_by';
@@ -46,6 +47,8 @@ class Users extends Base {
 			$subject = $this->l->t('{actor} shared with {user}');
 		} elseif ($event->getSubject() === self::SUBJECT_UNSHARED_USER_BY) {
 			$subject = $this->l->t('{actor} removed share for {user}');
+		} elseif ($event->getSubject() === self::SUBJECT_PERMISSION_CHANGED) {
+			$subject = $this->l->t('Permissions for {user} changed to {permissions}');
 		} elseif ($event->getSubject() === self::SUBJECT_SHARED_WITH_BY) {
 			$subject = $this->l->t('Shared by {actor}');
 		} elseif ($event->getSubject() === self::SUBJECT_UNSHARED_BY) {
@@ -91,6 +94,8 @@ class Users extends Base {
 			$subject = $this->l->t('{actor} shared {file} with {user}');
 		} elseif ($event->getSubject() === self::SUBJECT_UNSHARED_USER_BY) {
 			$subject = $this->l->t('{actor} removed {user} from {file}');
+		} elseif ($event->getSubject() === self::SUBJECT_PERMISSION_CHANGED) {
+			$subject = $this->l->t('Permissions for {user} on {file} updated to {permissions}');
 		} elseif ($event->getSubject() === self::SUBJECT_SHARED_WITH_BY) {
 			$subject = $this->l->t('{actor} shared {file} with you');
 		} elseif ($event->getSubject() === self::SUBJECT_UNSHARED_BY) {
@@ -140,6 +145,12 @@ class Users extends Base {
 					'file' => $this->getFile($parameters[0], $event),
 					'user' => $this->getUser($parameters[2]),
 					'actor' => $this->getUser($parameters[1]),
+				];
+			case self::SUBJECT_PERMISSION_CHANGED:
+				return [
+					'file' => $this->getFile($parameters[0], $event),
+					'user' => $this->getUser($parameters[1]),
+					'permissions' => $this->getPermissionParameter($parameters[2]),
 				];
 		}
 

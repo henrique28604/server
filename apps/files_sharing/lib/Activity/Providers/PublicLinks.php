@@ -17,6 +17,7 @@ class PublicLinks extends Base {
 	public const SUBJECT_UNSHARED_LINK_BY = 'unshared_link_by';
 	public const SUBJECT_LINK_EXPIRED = 'link_expired';
 	public const SUBJECT_LINK_BY_EXPIRED = 'link_by_expired';
+	public const SUBJECT_PERMISSION_CHANGED = 'link_share_permissions_updated';
 
 	/**
 	 * @param IEvent $event
@@ -40,6 +41,10 @@ class PublicLinks extends Base {
 			$subject = $this->l->t('{actor} removed public link');
 		} elseif ($event->getSubject() === self::SUBJECT_LINK_BY_EXPIRED) {
 			$subject = $this->l->t('Public link of {actor} expired');
+		} elseif ($event->getSubject() === self::SUBJECT_PERMISSION_CHANGED) {
+			$subject = isset($parsedParameters['shareLinkLabel'])
+				? $this->l->t('Permissions for share link {shareLinkLabel} changed to {permissions}')
+				: $this->l->t('Permissions for public link changed to {permissions}');
 		} else {
 			throw new UnknownActivityException();
 		}
@@ -77,6 +82,10 @@ class PublicLinks extends Base {
 			$subject = $this->l->t('{actor} removed public link for {file}');
 		} elseif ($event->getSubject() === self::SUBJECT_LINK_BY_EXPIRED) {
 			$subject = $this->l->t('Public link of {actor} for {file} expired');
+		} elseif ($event->getSubject() === self::SUBJECT_PERMISSION_CHANGED) {
+			$subject = isset($parsedParameters['shareLinkLabel'])
+				? $this->l->t('Permissions for share link {shareLinkLabel} on {file} updated to {permissions}')
+				: $this->l->t('Permissions for public link on {file} updated to {permissions}');
 		} else {
 			throw new UnknownActivityException();
 		}
@@ -109,6 +118,15 @@ class PublicLinks extends Base {
 					'file' => $this->getFile($parameters[0], $event),
 					'actor' => $this->getUser($parameters[1]),
 				];
+			case self::SUBJECT_PERMISSION_CHANGED:
+				$parsedParameters = [
+					'file' => $this->getFile($parameters[0], $event),
+					'permissions' => $this->getPermissionParameter($parameters[1]),
+				];
+				if (($parameters[2] ?? '') !== '') {
+					$parsedParameters['shareLinkLabel'] = $this->getShareLinkLabelParameter($parameters[2]);
+				}
+				return $parsedParameters;
 		}
 
 		throw new UnknownActivityException();

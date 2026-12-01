@@ -147,6 +147,36 @@ abstract class Base implements IProvider {
 		];
 	}
 
+	/**
+	 * @return array{type: string, id: string, name: string}
+	 * @throws UnknownActivityException
+	 */
+	protected function getPermissionParameter(string $preset): array {
+		$label = match ($preset) {
+			'view_only' => $this->l->t('View only'),
+			'can_edit' => $this->l->t('Can edit'),
+			'custom' => $this->l->t('Custom permissions'),
+			default => throw new UnknownActivityException('Unknown permission preset'),
+		};
+
+		return [
+			'type' => 'highlight',
+			'id' => $preset,
+			'name' => $label,
+		];
+	}
+
+	/**
+	 * @return array{type: string, id: string, name: string}
+	 */
+	protected function getShareLinkLabelParameter(string $label): array {
+		return [
+			'type' => 'highlight',
+			'id' => $label,
+			'name' => $label,
+		];
+	}
+
 	protected function getDisplayNameFromAddressBook(string $search): string {
 		if (isset($this->displayNames[$search])) {
 			return $this->displayNames[$search];
